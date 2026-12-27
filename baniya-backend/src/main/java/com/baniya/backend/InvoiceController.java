@@ -2,6 +2,7 @@ package com.baniya.backend;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -11,30 +12,41 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/invoices")
-@CrossOrigin(origins = "http://localhost:5173")
+@CrossOrigin(origins = {"http://localhost:5173", "https://baniya-kappa.vercel.app"})
 public class InvoiceController {
 
     private final GeminiService geminiService;
     private final InvoiceRepository invoiceRepository;
     private final ProductRepository productRepository;
+    private final GoogleAuthService googleAuthService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public InvoiceController(
             GeminiService geminiService,
             InvoiceRepository invoiceRepository,
-            ProductRepository productRepository
+            ProductRepository productRepository,
+            GoogleAuthService googleAuthService
     ) {
         this.geminiService = geminiService;
         this.invoiceRepository = invoiceRepository;
         this.productRepository = productRepository;
+        this.googleAuthService = googleAuthService;
     }
 
     // Step 1 - Scan image with Gemini WITHOUT saving to DB yet
     @PostMapping("/scan")
     public ResponseEntity<?> scanInvoice(
+            @RequestHeader("Authorization") String authHeader,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "invoiceType", defaultValue = "PURCHASE") String invoiceType
     ) {
+        String userEmail;
+        try {
+            userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
+        }
+
         if (file.isEmpty()) {
             return ResponseEntity.badRequest().body("Please upload an invoice image.");
         }
@@ -45,7 +57,7 @@ public class InvoiceController {
         }
 
         try {
-            Invoice preview = parseInvoiceFromImage(file, mimeType, invoiceType);
+            Invoice preview = parseInvoiceFromImage(file, mimeType, invoiceType, userEmail);
             return ResponseEntity.ok(preview);
         } catch (Exception e) {
             return ResponseEntity.internalServerError()
@@ -53,21 +65,32 @@ public class InvoiceController {
         }
     }
 
-    // Step 2 - Save reviewed invoice & update live stock (with Duplicate + Negative Stock Guards)
+    // Step 2 - Save reviewed invoice & update live stock (scoped per user)
     @PostMapping("/confirm")
-    @Transactional // <-- ADDED
-    public ResponseEntity<?> confirmInvoice(@RequestBody Invoice invoiceRequest) {
+    @Transactional
+    public ResponseEntity<?> confirmInvoice(
+            @RequestHeader("Authorization") String authHeader,
+            @RequestBody Invoice invoiceRequest
+    ) {
+        String userEmail;
+        try {
+            userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
+        }
+
         try {
             String invoiceType = invoiceRequest.getInvoiceType() != null
                     ? invoiceRequest.getInvoiceType().toUpperCase()
                     : "PURCHASE";
 
-            // <-- ADDED: 1. DUPLICATE INVOICE CHECK
+            // 1. DUPLICATE INVOICE CHECK (for THIS user only)
             String invNo = invoiceRequest.getInvoiceNumber();
             String supplier = invoiceRequest.getSupplierName();
             if (invNo != null && !invNo.isBlank() && supplier != null && !supplier.isBlank()) {
                 boolean isDuplicate = invoiceRepository
-                        .existsByInvoiceNumberIgnoreCaseAndSupplierNameIgnoreCase(
+                        .existsByUserEmailAndInvoiceNumberIgnoreCaseAndSupplierNameIgnoreCase(
+                                userEmail,
                                 invNo.trim(),
                                 supplier.trim()
                         );
@@ -78,7 +101,7 @@ public class InvoiceController {
                 }
             }
 
-            // <-- ADDED: 2. NEGATIVE STOCK GUARD (Only for SALE invoices)
+            // 2. NEGATIVE STOCK GUARD (Only for SALE invoices, for THIS user)
             if ("SALE".equalsIgnoreCase(invoiceType) && invoiceRequest.getItems() != null) {
                 for (InvoiceItem reqItem : invoiceRequest.getItems()) {
                     if (reqItem.getProductName() == null || reqItem.getQuantity() == null) {
@@ -87,7 +110,7 @@ public class InvoiceController {
 
                     String cleanName = reqItem.getProductName().trim();
                     Product product = productRepository
-                            .findByProductNameIgnoreCase(cleanName)
+                            .findByUserEmailAndProductNameIgnoreCase(userEmail, cleanName)
                             .orElse(null);
 
                     double available = (product != null && product.getStockQuantity() != null)
@@ -106,6 +129,7 @@ public class InvoiceController {
 
             // 3. SAVE INVOICE & UPDATE STOCK
             Invoice invoice = new Invoice();
+            invoice.setUserEmail(userEmail);
             invoice.setInvoiceType(invoiceType);
             invoice.setFileName(invoiceRequest.getFileName());
             invoice.setFileType(invoiceRequest.getFileType());
@@ -130,7 +154,7 @@ public class InvoiceController {
             }
 
             Invoice saved = invoiceRepository.save(invoice);
-            updateProductStock(saved);
+            updateProductStock(saved, userEmail);
 
             return ResponseEntity.ok(saved);
         } catch (Exception e) {
@@ -141,9 +165,17 @@ public class InvoiceController {
 
     @PostMapping("/upload")
     public ResponseEntity<?> uploadInvoice(
+            @RequestHeader("Authorization") String authHeader,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "invoiceType", defaultValue = "PURCHASE") String invoiceType
     ) {
+        String userEmail;
+        try {
+            userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
+        }
+
         if (file.isEmpty()) {
             return ResponseEntity.badRequest().body("Please upload an invoice image.");
         }
@@ -154,9 +186,9 @@ public class InvoiceController {
         }
 
         try {
-            Invoice invoice = parseInvoiceFromImage(file, mimeType, invoiceType);
+            Invoice invoice = parseInvoiceFromImage(file, mimeType, invoiceType, userEmail);
             Invoice saved = invoiceRepository.save(invoice);
-            updateProductStock(saved);
+            updateProductStock(saved, userEmail);
 
             return ResponseEntity.ok(saved);
         } catch (Exception e) {
@@ -166,21 +198,32 @@ public class InvoiceController {
     }
 
     @GetMapping
-    public List<Invoice> getAllInvoices() {
-        return invoiceRepository.findAllByOrderByUploadedAtDesc();
+    public ResponseEntity<?> getAllInvoices(@RequestHeader("Authorization") String authHeader) {
+        try {
+            String userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            return ResponseEntity.ok(invoiceRepository.findAllByUserEmailOrderByUploadedAtDesc(userEmail));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
+        }
     }
 
     @GetMapping("/products")
-    public List<Product> getAllProducts() {
-        return productRepository.findAll();
+    public ResponseEntity<?> getAllProducts(@RequestHeader("Authorization") String authHeader) {
+        try {
+            String userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            return ResponseEntity.ok(productRepository.findAllByUserEmail(userEmail));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
+        }
     }
 
     // Shared helper to call Gemini and build an Invoice object
-    private Invoice parseInvoiceFromImage(MultipartFile file, String mimeType, String invoiceType) throws Exception {
+    private Invoice parseInvoiceFromImage(MultipartFile file, String mimeType, String invoiceType, String userEmail) throws Exception {
         String extractedJson = geminiService.extractInvoiceFromImage(file.getBytes(), mimeType);
         JsonNode root = objectMapper.readTree(extractedJson);
 
         Invoice invoice = new Invoice();
+        invoice.setUserEmail(userEmail);
         invoice.setInvoiceType(invoiceType.toUpperCase());
         invoice.setFileName(file.getOriginalFilename());
         invoice.setFileType(mimeType);
@@ -209,8 +252,8 @@ public class InvoiceController {
         return invoice;
     }
 
-    // Shared helper to update live stock in 'products' table
-    private void updateProductStock(Invoice saved) {
+    // Shared helper to update live stock in 'products' table (scoped per user)
+    private void updateProductStock(Invoice saved, String userEmail) {
         boolean isSale = "SALE".equalsIgnoreCase(saved.getInvoiceType());
 
         for (InvoiceItem item : saved.getItems()) {
@@ -220,9 +263,10 @@ public class InvoiceController {
 
             String cleanName = item.getProductName().trim();
             Product product = productRepository
-                    .findByProductNameIgnoreCase(cleanName)
+                    .findByUserEmailAndProductNameIgnoreCase(userEmail, cleanName)
                     .orElseGet(() -> {
                         Product newProduct = new Product();
+                        newProduct.setUserEmail(userEmail);
                         newProduct.setProductName(cleanName);
                         newProduct.setStockQuantity(0.0);
                         return newProduct;

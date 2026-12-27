@@ -3,14 +3,22 @@ package com.baniya.backend;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "products")
+@Table(
+    name = "products",
+    uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"user_email", "productName"})
+    }
+)
 public class Product {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(unique = true, nullable = false)
+    @Column(name = "user_email")
+    private String userEmail;
+
+    @Column(nullable = false)
     private String productName;
 
     private Double stockQuantity = 0.0;
@@ -21,6 +29,9 @@ public class Product {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public String getUserEmail() { return userEmail; }
+    public void setUserEmail(String userEmail) { this.userEmail = userEmail; }
 
     public String getProductName() { return productName; }
     public void setProductName(String productName) { this.productName = productName; }

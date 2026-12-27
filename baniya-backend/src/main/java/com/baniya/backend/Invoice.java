@@ -13,6 +13,9 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "user_email")
+    private String userEmail;
+
     private String fileName;
     private String fileType;
     private Long fileSize;
@@ -39,6 +42,9 @@ public class Invoice {
     }
 
     // Getters and setters
+    public String getUserEmail() { return userEmail; }
+    public void setUserEmail(String userEmail) { this.userEmail = userEmail; }
+
     public String getInvoiceType() { return invoiceType; }
     public void setInvoiceType(String invoiceType) { this.invoiceType = invoiceType; }
     
