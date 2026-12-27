@@ -74,14 +74,21 @@ export default function App() {
     googleLogout();
     setUser(null);
     setIdToken("");
+    setInvoices([]);
+    setProducts([]);
     localStorage.removeItem("smartshop_user");
     localStorage.removeItem("smartshop_token");
   };
 
   const fetchInvoices = async () => {
+    if (!idToken) return;
     setLoadingInvoices(true);
     try {
-      const response = await fetch(`${API_BASE}/api/invoices`);
+      const response = await fetch(`${API_BASE}/api/invoices`, {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
       if (!response.ok) throw new Error("Failed to fetch invoices");
       const data = await response.json();
       setInvoices(Array.isArray(data) ? data : []);
@@ -93,9 +100,14 @@ export default function App() {
   };
 
   const fetchProducts = async () => {
+    if (!idToken) return;
     setLoadingProducts(true);
     try {
-      const response = await fetch(`${API_BASE}/api/invoices/products`);
+      const response = await fetch(`${API_BASE}/api/invoices/products`, {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
       if (!response.ok) throw new Error("Failed to fetch products");
       const data = await response.json();
       setProducts(Array.isArray(data) ? data : []);
@@ -114,11 +126,13 @@ export default function App() {
       })
       .then(() => {
         setBackendStatus("Backend connected");
-        fetchInvoices();
-        fetchProducts();
+        if (idToken) {
+          fetchInvoices();
+          fetchProducts();
+        }
       })
       .catch(() => setBackendStatus("Backend not connected"));
-  }, []);
+  }, [idToken]);
 
   // Show Login Screen if user is not signed in
   if (!user) {
@@ -202,6 +216,9 @@ export default function App() {
     try {
       const response = await fetch(`${API_BASE}/api/invoices/scan`, {
         method: "POST",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
         body: formData,
       });
 
@@ -251,7 +268,10 @@ export default function App() {
     try {
       const response = await fetch(`${API_BASE}/api/invoices/confirm`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify(draftInvoice),
       });
 
