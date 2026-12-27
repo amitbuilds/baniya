@@ -1,4 +1,3 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080";
 import { useState, useRef, useEffect } from "react";
 import {
   Bell,
@@ -13,7 +12,7 @@ import {
   Home,
   Menu,
 } from "lucide-react";
-
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080";
 export default function App() {
   const [tab, setTab] = useState("Home");
 
@@ -47,7 +46,7 @@ export default function App() {
   const fetchInvoices = async () => {
     setLoadingInvoices(true);
     try {
-      const response = await fetch("http://localhost:8080/api/invoices");
+      const response = await fetch(`${API_BASE}/api/invoices`);
       if (!response.ok) throw new Error("Failed to fetch invoices");
       const data = await response.json();
       setInvoices(Array.isArray(data) ? data : []);
@@ -61,7 +60,7 @@ export default function App() {
   const fetchProducts = async () => {
     setLoadingProducts(true);
     try {
-      const response = await fetch("http://localhost:8080/api/invoices/products");
+      const response = await fetch(`${API_BASE}/api/invoices/products`);
       if (!response.ok) throw new Error("Failed to fetch products");
       const data = await response.json();
       setProducts(Array.isArray(data) ? data : []);
@@ -73,7 +72,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    fetch("http://localhost:8080/api/hello")
+    fetch(`${API_BASE}/api/hello`)
       .then((response) => {
         if (!response.ok) throw new Error("Backend connection failed");
         return response.text();
@@ -146,7 +145,7 @@ export default function App() {
     formData.append("invoiceType", invoiceType);
 
     try {
-      const response = await fetch("http://localhost:8080/api/invoices/scan", {
+      const response = await fetch(`${API_BASE}/api/invoices/scan`, {
         method: "POST",
         body: formData,
       });
@@ -193,7 +192,7 @@ export default function App() {
     setUploadMessage("");
 
     try {
-      const response = await fetch("http://localhost:8080/api/invoices/confirm", {
+      const response = await fetch(`${API_BASE}/api/invoices/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(draftInvoice),
