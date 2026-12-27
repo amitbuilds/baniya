@@ -12,9 +12,22 @@ import {
   Home,
   Menu,
 } from "lucide-react";
+import { GoogleLogin, googleLogout } from "@react-oauth/google";
+import { jwtDecode } from "jwt-decode";
+
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080";
+
 export default function App() {
   const [tab, setTab] = useState("Home");
+
+  // Google Auth state
+  const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem("smartshop_user");
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [idToken, setIdToken] = useState(
+    () => localStorage.getItem("smartshop_token") || ""
+  );
 
   // Backend connection status
   const [backendStatus, setBackendStatus] = useState("Checking backend...");
@@ -42,6 +55,28 @@ export default function App() {
   const [savingConfirm, setSavingConfirm] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  const handleGoogleSuccess = (credentialResponse) => {
+    const token = credentialResponse.credential;
+    const decoded = jwtDecode(token);
+    const userData = {
+      name: decoded.name,
+      email: decoded.email,
+      picture: decoded.picture,
+    };
+    setUser(userData);
+    setIdToken(token);
+    localStorage.setItem("smartshop_user", JSON.stringify(userData));
+    localStorage.setItem("smartshop_token", token);
+  };
+
+  const handleLogout = () => {
+    googleLogout();
+    setUser(null);
+    setIdToken("");
+    localStorage.removeItem("smartshop_user");
+    localStorage.removeItem("smartshop_token");
+  };
 
   const fetchInvoices = async () => {
     setLoadingInvoices(true);
@@ -84,6 +119,26 @@ export default function App() {
       })
       .catch(() => setBackendStatus("Backend not connected"));
   }, []);
+
+  // Show Login Screen if user is not signed in
+  if (!user) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-black px-6 text-white">
+        <h1 className="text-3xl font-bold">SmartShop</h1>
+        <p className="mt-2 text-center text-sm text-gray-400">
+          Sign in with Google to manage your bills &amp; live stock
+        </p>
+        <div className="mt-8">
+          <GoogleLogin
+            onSuccess={handleGoogleSuccess}
+            onError={() => alert("Google Sign-In failed. Please try again.")}
+            theme="filled_black"
+            shape="pill"
+          />
+        </div>
+      </div>
+    );
+  }
 
   const navItems = [
     { label: "Home", icon: Home },
@@ -171,7 +226,9 @@ export default function App() {
 
       setDraftInvoice(result);
       setUploadSuccess(true);
-      setUploadMessage("Review the details below, then click Confirm & Update Stock.");
+      setUploadMessage(
+        "Review the details below, then click Confirm & Update Stock."
+      );
     } catch (error) {
       console.error("Invoice scan error:", error);
       setUploadSuccess(false);
@@ -282,7 +339,9 @@ export default function App() {
             <header className="flex items-start justify-between">
               <div>
                 <h1 className="text-lg font-bold">SmartShop</h1>
-                <p className="text-xs text-gray-400">Good morning, Amit</p>
+                <p className="text-xs text-gray-400">
+                  Good morning, {user.name}
+                </p>
                 <p
                   className={`mt-1 text-[10px] ${
                     backendStatus === "Backend connected"
@@ -293,7 +352,16 @@ export default function App() {
                   {backendStatus}
                 </p>
               </div>
-              <Bell size={20} strokeWidth={1.5} />
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="rounded-lg border border-gray-800 px-2 py-1 text-[10px] text-gray-400 hover:text-white"
+                >
+                  Logout
+                </button>
+                <Bell size={20} strokeWidth={1.5} />
+              </div>
             </header>
 
             <div className="mt-5 px-2">
@@ -726,7 +794,7 @@ export default function App() {
             {draftInvoice && (
               <div className="mt-4 space-y-2 rounded-xl border border-yellow-700/60 bg-black p-3 text-xs">
                 <p className="font-semibold text-yellow-400">
-                  Review & Edit Before Saving ({draftInvoice.invoiceType})
+                  Review &amp; Edit Before Saving ({draftInvoice.invoiceType})
                 </p>
 
                 <input
