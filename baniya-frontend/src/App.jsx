@@ -56,18 +56,36 @@ export default function App() {
 
   const fileInputRef = useRef(null);
 
-  const handleGoogleSuccess = (credentialResponse) => {
-    const token = credentialResponse.credential;
-    const decoded = jwtDecode(token);
-    const userData = {
-      name: decoded.name,
-      email: decoded.email,
-      picture: decoded.picture,
-    };
-    setUser(userData);
-    setIdToken(token);
-    localStorage.setItem("smartshop_user", JSON.stringify(userData));
-    localStorage.setItem("smartshop_token", token);
+  const handleGoogleSuccess = async (credentialResponse) => {
+    const googleToken = credentialResponse.credential;
+    const decoded = jwtDecode(googleToken);
+
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/google`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: googleToken }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to authenticate with server");
+      }
+
+      const data = await response.json();
+      const userData = {
+        name: decoded.name,
+        email: data.email || decoded.email,
+        picture: decoded.picture,
+      };
+
+      setUser(userData);
+      setIdToken(data.token); // 30-day JWT from your backend
+      localStorage.setItem("smartshop_user", JSON.stringify(userData));
+      localStorage.setItem("smartshop_token", data.token);
+    } catch (error) {
+      console.error("Login error:", error);
+      alert("Sign-in failed on server. Please try again.");
+    }
   };
 
   const handleLogout = () => {
