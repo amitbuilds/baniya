@@ -8,8 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/invoices")
 @CrossOrigin(origins = {"http://localhost:5173", "https://baniya-kappa.vercel.app"})
@@ -18,19 +16,19 @@ public class InvoiceController {
     private final GeminiService geminiService;
     private final InvoiceRepository invoiceRepository;
     private final ProductRepository productRepository;
-    private final GoogleAuthService googleAuthService;
+    private final JwtService jwtService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public InvoiceController(
             GeminiService geminiService,
             InvoiceRepository invoiceRepository,
             ProductRepository productRepository,
-            GoogleAuthService googleAuthService
+            JwtService jwtService
     ) {
         this.geminiService = geminiService;
         this.invoiceRepository = invoiceRepository;
         this.productRepository = productRepository;
-        this.googleAuthService = googleAuthService;
+        this.jwtService = jwtService;
     }
 
     // Step 1 - Scan image with Gemini WITHOUT saving to DB yet
@@ -42,7 +40,7 @@ public class InvoiceController {
     ) {
         String userEmail;
         try {
-            userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            userEmail = jwtService.verifyAndGetEmail(authHeader);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
         }
@@ -74,7 +72,7 @@ public class InvoiceController {
     ) {
         String userEmail;
         try {
-            userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            userEmail = jwtService.verifyAndGetEmail(authHeader);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
         }
@@ -171,7 +169,7 @@ public class InvoiceController {
     ) {
         String userEmail;
         try {
-            userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            userEmail = jwtService.verifyAndGetEmail(authHeader);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
         }
@@ -200,7 +198,7 @@ public class InvoiceController {
     @GetMapping
     public ResponseEntity<?> getAllInvoices(@RequestHeader("Authorization") String authHeader) {
         try {
-            String userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            String userEmail = jwtService.verifyAndGetEmail(authHeader);
             return ResponseEntity.ok(invoiceRepository.findAllByUserEmailOrderByUploadedAtDesc(userEmail));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
@@ -210,7 +208,7 @@ public class InvoiceController {
     @GetMapping("/products")
     public ResponseEntity<?> getAllProducts(@RequestHeader("Authorization") String authHeader) {
         try {
-            String userEmail = googleAuthService.verifyAndGetEmail(authHeader);
+            String userEmail = jwtService.verifyAndGetEmail(authHeader);
             return ResponseEntity.ok(productRepository.findAllByUserEmail(userEmail));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized: " + e.getMessage());
